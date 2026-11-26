@@ -768,7 +768,7 @@ class PlotManager:
             mode (str, optional): either "un_normalise" (0->1 to true values) or "normalise" (true values to 0->1)
         Returns:
             np.ndarray: array of the same shape as `parameter_array`, with each column scaled according to the
-                        boundaries associated with its parameter. Columns containing "_offset" are left unchanged
+                        boundaries associated with its parameter. Columns containing "_offset" or ending in "_decay" are left unchanged
         """
         if mode not in ["normalise","un_normalise"]:
             raise ValueError("mode needs to be either `normalise` or `un_normalise`, not {0}".format(mode))
@@ -790,7 +790,7 @@ class PlotManager:
         return_array=np.zeros(parameter_array.shape)
         for i in range(0, len(params)):
             norm_param=params[i]
-            if "_offset" in norm_param:
+            if "_offset" in norm_param or norm_param.endswith("_decay"):
                 return_array[:,i]=parameter_array[:,i]
             else:
                 if norm_param not in self._cls.boundaries.keys():

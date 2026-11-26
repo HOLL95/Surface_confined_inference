@@ -23,6 +23,12 @@ class MultiExperimentOptions(OptionsManager):
     SWV_e0_shift=BoolOption("SWV_e0_shift", 
                             default=False, 
                             doc="SWV anodic/cathodic peaks can be at different potentials, this option allows to fit that shift explicitly.")
+    SWV_gamma_decay=BoolOption("SWV_gamma_decay",
+                            default=False,
+                            doc="Fit a linear loss of surface coverage across the SWV experiments, assuming they were conducted in order of increasing frequency. "
+                                "For each SWV surface coverage parameter `g`, adds a parameter `g_decay` (d, between 0 and 1) such that "
+                                "gamma(f)=gamma*(1-d*(f-f_min)/(f_max-f_min)), where f_min and f_max are the lowest and highest frequencies "
+                                "of the SWV experiments that share that coverage parameter. gamma is therefore the coverage of the first (lowest frequency) scan.")
     file_list=ComposedOption("file_list", 
                             validators=[FileOption],
                             default=None,

@@ -153,9 +153,19 @@ class FTACVOptions(BaseExperimentOptions):
     
     Fourier_function = EnumOption(
         "Fourier_function",
-        allowed_values=["composite", "abs", "real", "imaginary", "inverse"],
+        allowed_values=["composite", "abs", "real", "imaginary", "inverse", "log"],
         default="abs",
-        doc="Defines how to represent Fourier filtered current data."
+        doc="Defines how to represent Fourier filtered current data. `log` returns log10(|FT| + Fourier_log_floor) "
+            "in a window of +/- top_hat_width around each harmonic (zero elsewhere), so every harmonic is weighted by "
+            "relative rather than absolute error. When fitting with `log`, frequency `scaling` of the objective is not meaningful."
+    )
+    Fourier_log_floor = AnyOfOption(
+        "Fourier_log_floor",
+        validators=[NumberOption, NoneOption],
+        default=None,
+        doc="Absolute floor (in the units of the current passed to the filter) added to |FT| before taking the log "
+            "when Fourier_function is `log`. If None, it is estimated from the noise between the harmonics of the data "
+            "when the data is loaded (MultiExperiment, PINTS Fourier likelihoods)."
     )
     
     Fourier_harmonics = SequenceOption(

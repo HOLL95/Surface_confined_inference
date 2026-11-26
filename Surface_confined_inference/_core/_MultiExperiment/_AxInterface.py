@@ -298,7 +298,7 @@ class AxInterface(sci.OptionsAwareMixin):
         if len(zero_parameters)==0:
             return
         self.check_zero_parameters(cls)
-        #SWV E0 offsets default to no shift
+        #SWV E0 offsets default to no shift, and SWV gamma decay to no decay
         values={x:zero_parameters.get(x, 0) for x in cls._all_parameters}
         class_params=cls._manager.parse_input(values)
         for classkey in cls.class_keys:
@@ -307,14 +307,14 @@ class AxInterface(sci.OptionsAwareMixin):
     def check_zero_parameters(self, cls):
         """
         Check the `zero_parameters` option provides a value for every parameter being optimised
-        (other than SWV E0 offsets), and nothing else.
+        (other than SWV E0 offsets and gamma decays), and nothing else.
         """
         zero_parameters=self._internal_options.zero_parameters
         if len(zero_parameters)==0:
             return
         #Keyed by the optimiser's parameter names, so separated parameters (e.g. E0_std_1, E0_std_2)
         #are given individually, and mapped onto each class the same way as in `evaluate`
-        missing=[x for x in cls._all_parameters if "_offset" not in x and x not in zero_parameters]
+        missing=[x for x in cls._all_parameters if "_offset" not in x and not x.endswith("_decay") and x not in zero_parameters]
         if len(missing)>0:
             raise ValueError(f"zero_parameters is missing values for: {', '.join(missing)}")
         unknown=[x for x in zero_parameters if x not in cls._all_parameters]

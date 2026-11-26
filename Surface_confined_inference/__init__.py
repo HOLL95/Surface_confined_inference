@@ -14,7 +14,7 @@ from ._core._PintsFunctions import (FourierGaussianLogLikelihood,
                                     FourierGaussianKnownSigmaLogLikelihood,
                                     GaussianKnownSigmaTruncatedLogLikelihood)
 
-from ._core._Processing import top_hat_filter
+from ._core._Processing import top_hat_filter, estimate_Fourier_noise_floor
 
 from ._core._Handlers._ParameterHandler import convert_legacy_square_wave_params
 from ._core._Generic._ParameterScan import parameter_scan_script

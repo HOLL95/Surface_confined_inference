@@ -185,7 +185,7 @@ class SingleExperiment(sci.BaseExperiment,sci.OptionsAwareMixin):
         Returns:
             list: Filtered Fourier transform values based on specified harmonics
         """
-        Fourier_options=["Fourier_window", "Fourier_function", "top_hat_width", "Fourier_harmonics"]
+        Fourier_options=["Fourier_window", "Fourier_function", "top_hat_width", "Fourier_harmonics", "Fourier_log_floor"]
         for key in Fourier_options:
             if key not in kwargs:
                 kwargs[key]=getattr(self, key)

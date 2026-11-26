@@ -147,6 +147,87 @@ class TestMultiExperiment:
                 draws[key].add(cls.classes[key]["zero_point"])
         for key in ftacv_keys:
             assert len(draws[key])==5
+    def test_file_matching_is_exact(self):
+        from Surface_confined_inference._core._MultiExperiment._FileReader import _match_files, _process_data
+        files=["/d/SWV_anodic_-0.2_to_0.4_V_25.0_Hz_set2.txt",
+               "/d/SWV_anodic_-0.2_to_0.4_V_5.0_Hz_set2.txt",
+               "/d/SWV_anodic_-0.2_to_0.4_V_45.0_Hz_set2.txt",
+               "/d/SWV_anodic_-0.2_to_0.25_V_5_Hz_set1.txt",
+               "/d/SWV_anodic_-0.2_to_0.25_V_35_Hz_set1.txt",
+               "/d/SWV_anodic_-0.2_to_0.25_V_35_Hz_set10.txt"]
+        assert _match_files(["SWV", "5.0_Hz", "anodic", "set2"], files)==[files[1]]
+        assert _match_files(["SWV", "5_Hz", "anodic", "set1"], files)==[files[3]]
+        assert _match_files(["SWV", "35_Hz", "anodic", "set1"], files)==[files[4]]
+        #A key that genuinely matches more than one file is an error, rather than first-come-first-served
+        cls=sci.MultiExperiment(self.experiments_dict, common=self.common, synthetic=True, normalise=True, boundaries=self.boundaries)
+        key="FTACV-3_Hz-280_mV"
+        matching=[x for x in self.files if os.path.basename(x)=="FTACV-3_Hz-280_mV.txt"]
+        duplicate=[os.path.join(os.path.dirname(matching[0]), "copy_FTACV-3_Hz-280_mV.txt")]
+        with pytest.raises(ValueError, match="More than one file"):
+            _process_data(matching+duplicate, {key:cls.classes[key]}, [key])
+    def test_log_fourier_function(self):
+        t=np.linspace(0, 10, 20000)
+        rng=np.random.default_rng(0)
+        noise=1e-3
+        x=sum(np.sin(2*np.pi*4*h*t)/h**3 for h in range(1, 10))+noise*rng.standard_normal(len(t))
+        kwargs=dict(Fourier_window="hanning", top_hat_width=0.25, Fourier_harmonics=list(range(4, 10)))
+        floor=sci.estimate_Fourier_noise_floor(t, x, **kwargs)
+        #Median magnitude of complex gaussian noise after a Hanning window
+        expected=noise*np.sqrt(np.sum(np.hanning(len(t))**2)/2)*np.sqrt(2*np.log(2))
+        assert abs(floor/expected-1)<0.2
+        logged=sci.top_hat_filter(t, x, Fourier_function="log", Fourier_log_floor=floor, **kwargs)
+        freqs=np.fft.fftfreq(len(t), t[1]-t[0])
+        Yc=np.fft.fft(x*np.hanning(len(t)))
+        #Windows are centred on the fundamental detected from the spectrum, as in top_hat_filter
+        fundamental=abs(freqs[np.where(Yc==max(Yc))])[0]
+        assert abs(fundamental-4)<0.2
+        inside=np.zeros(len(t), dtype=bool)
+        for h in range(4, 10):
+            inside|=(freqs>(h-0.25)*fundamental) & (freqs<(h+0.25)*fundamental)
+        assert np.all(logged[~inside]==0)
+        assert np.allclose(logged[inside], np.log10(np.abs(Yc[inside])+floor))
+    def test_log_fourier_multiexperiment(self):
+        for label in ["3_Hz", "9_Hz", "15_Hz"]:
+            loc=self.experiments_dict["FTACV"][label]["280_mV"]
+            loc["Options"]=dict(loc["Options"], Fourier_function="log")
+        cls=sci.MultiExperiment(self.experiments_dict, common=self.common, synthetic=True, normalise=True, boundaries=self.boundaries)
+        cls.group_list=self.group_list
+        cls.file_list=self.files
+        for key in ["FTACV-3_Hz-280_mV","FTACV-9_Hz-280_mV","FTACV-15_Hz-280_mV"]:
+            c=cls.classes[key]
+            assert c["class"].Fourier_log_floor is not None and c["class"].Fourier_log_floor>0
+            assert np.all(np.isfinite(c["FT"])) and np.any(c["FT"]!=0)
+            assert np.isfinite(c["zero_point_ft"])
+    def test_gamma_decay(self, tmp_path):
+        cls=sci.MultiExperiment(self.experiments_dict, common=self.common, synthetic=True, normalise=True, boundaries=self.boundaries)
+        cls.group_list=self.group_list
+        cls.seperated_parameters={"gamma":[[0, 1, 2, 3], [4, 5]]}
+        values={x:0.5 for x in cls._all_parameters}
+        no_decay=cls._manager.parse_input(values)
+        cls.SWV_gamma_decay=True
+        assert "gamma_2_decay" in cls._all_parameters
+        assert "gamma_1_decay" not in cls._all_parameters
+        values["gamma_2_decay"]=0
+        assert cls._manager.parse_input(values)==no_decay
+        values["gamma_2_decay"]=0.5
+        decayed=cls._manager.parse_input(values)
+        def gamma(params, key):
+            c=cls.classes[key]["class"]
+            return dict(zip(c.optim_list, c.change_normalisation_group(params[key], "un_norm")))["gamma"]
+        for direction in ["anodic", "cathodic"]:
+            assert np.isclose(gamma(decayed, f"SWV-65_Hz-{direction}"), gamma(no_decay, f"SWV-65_Hz-{direction}"))
+            assert np.isclose(gamma(decayed, f"SWV-500_Hz-{direction}"), 0.5*gamma(no_decay, f"SWV-500_Hz-{direction}"))
+            assert np.isclose(gamma(decayed, f"SWV-150_Hz-{direction}"), (1-0.5*(150-65)/(500-65))*gamma(no_decay, f"SWV-150_Hz-{direction}"))
+        #FTACV experiments are untouched
+        assert decayed["FTACV-3_Hz-280_mV"]==no_decay["FTACV-3_Hz-280_mV"]
+        #The option survives saving and loading
+        cls.save_class(dir_path=str(tmp_path), include_data=False)
+        loaded=sci.BaseMultiExperiment.from_directory(str(tmp_path))
+        assert loaded._internal_options.SWV_gamma_decay==True
+        assert "gamma_2_decay" in loaded._all_parameters
+        #...and is undone by turning it off
+        cls.SWV_gamma_decay=False
+        assert "gamma_2_decay" not in cls._all_parameters
 if __name__ == '__main__':
     unittest.main()
     #v=TestMultiExperiment()

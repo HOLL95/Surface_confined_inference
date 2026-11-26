@@ -15,7 +15,10 @@ class FourierGaussianLogLikelihood(pints.ProblemLogLikelihood):
             "top_hat_width":problem._model._internal_options.top_hat_width, 
             "Fourier_function":problem._model._internal_options.Fourier_function,
             "Fourier_harmonics":problem._model._internal_options.Fourier_harmonics,
+            "Fourier_log_floor":problem._model._internal_options.Fourier_log_floor,
         }
+        if self.filter_kwargs["Fourier_function"]=="log" and self.filter_kwargs["Fourier_log_floor"] is None:
+            self.filter_kwargs["Fourier_log_floor"]=sci.estimate_Fourier_noise_floor(self._times, self._values, **self.filter_kwargs)
        
         if problem._model._internal_options.transient_removal!=0:
             self.time_idx=np.where(self._times>problem._model._internal_options.transient_removal)
@@ -157,7 +160,10 @@ class FourierGaussianKnownSigmaLogLikelihood(pints.ProblemLogLikelihood):
             "top_hat_width":problem._model._internal_options.top_hat_width, 
             "Fourier_function":problem._model._internal_options.Fourier_function,
             "Fourier_harmonics":problem._model._internal_options.Fourier_harmonics,
+            "Fourier_log_floor":problem._model._internal_options.Fourier_log_floor,
         }
+        if self.filter_kwargs["Fourier_function"]=="log" and self.filter_kwargs["Fourier_log_floor"] is None:
+            self.filter_kwargs["Fourier_log_floor"]=sci.estimate_Fourier_noise_floor(self._times, self._values, **self.filter_kwargs)
        
         if problem._model._internal_options.transient_removal!=0:
             self.time_idx=np.where(self._times>problem._model._internal_options.transient_removal)

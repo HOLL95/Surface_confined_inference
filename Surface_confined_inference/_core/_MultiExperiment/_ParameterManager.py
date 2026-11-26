@@ -9,7 +9,7 @@ import Surface_confined_inference as sci
 
 
 class ParameterManager:
-    def __init__(self, all_parameters, grouping_keys, classes, SWV_e0_shift, group_to_class):
+    def __init__(self, all_parameters, grouping_keys, classes, SWV_e0_shift, group_to_class, SWV_gamma_decay=False):
         #The parameters as defined by the optim_lists of the individual classes. Kept separate
         #from all_parameters, which is derived from them, so that the derivation always starts
         #from the same place and can be repeated whenever the options it depends on change
@@ -17,6 +17,9 @@ class ParameterManager:
         self.all_parameters=list(all_parameters)
         self.grouping_keys=grouping_keys
         self.SWV_e0_shift=SWV_e0_shift
+        self.SWV_gamma_decay=SWV_gamma_decay
+        #classkey -> (decay parameter name, fractional position of the experiment's frequency)
+        self._decay_map={}
         self.classes=classes
         self.group_to_class=group_to_class
     def initialise_simulation_parameters(self, seperated_param_dictionary={}):
@@ -56,6 +59,10 @@ class ParameterManager:
         all_parameters=new_all_parameters+common_params
         if self.SWV_e0_shift==True:
             all_parameters+=self._e0_offset_parameters(seperated_param_dictionary, group_to_parameters, all_parameters)
+        if self.SWV_gamma_decay==True:
+            all_parameters+=self._gamma_decay_parameters(group_to_parameters)
+        else:
+            self._decay_map={}
         self.all_parameters=all_parameters
         self.group_to_parameters=group_to_parameters
         return group_to_parameters, self.all_parameters
@@ -86,6 +93,59 @@ class ParameterManager:
             elif any(exp)==True:
                 raise ValueError("If SWV_e0_shift is set to True, all members of a SWV group have to be SquareWave experiments")
         return offsets
+    def _gamma_decay_parameters(self, group_to_parameters):
+        """
+        One decay parameter per surface coverage parameter used by SWV experiments (`gamma_decay`
+        if gamma is common, `gamma_k_decay` for each separated copy). Also records, for each SWV
+        experiment, which decay parameter applies and where its frequency lies between the lowest
+        (0) and highest (1) frequency of the SWV experiments sharing that coverage parameter.
+        """
+        decay_to_classes={}
+        for groupkey in self.grouping_keys:
+            gamma_name=[x for x in group_to_parameters[groupkey] if x=="gamma" or re.fullmatch(r"gamma_\d+", x)]
+            if len(gamma_name)==0:
+                continue
+            decay_param=gamma_name[0]+"_decay"
+            for classkey in self.group_to_class[groupkey]:
+                cls=self.classes[classkey]["class"]
+                if cls.experiment_type!="SquareWave" or "gamma" not in cls.optim_list:
+                    continue
+                decay_to_classes.setdefault(decay_param, [])
+                if classkey not in decay_to_classes[decay_param]:
+                    decay_to_classes[decay_param].append(classkey)
+        if len(decay_to_classes)==0:
+            raise ValueError("SWV_gamma_decay is True, but no SWV experiment has gamma in its optim_list")
+        decay_map={}
+        for decay_param, classkeys in decay_to_classes.items():
+            freqs={x:float(self.classes[x]["class"]._internal_options.input_params["omega"]) for x in classkeys}
+            f_min=min(freqs.values())
+            f_max=max(freqs.values())
+            for classkey in classkeys:
+                position=0 if f_max==f_min else (freqs[classkey]-f_min)/(f_max-f_min)
+                decay_map[classkey]=(decay_param, position)
+        self._decay_map=decay_map
+        return list(decay_to_classes.keys())
+    def _apply_gamma_decay(self, classkey, class_values, valuedict):
+        """
+        Scale the surface coverage of a SWV experiment by (1-d*position), where d is the decay
+        parameter (fitted directly between 0 and 1) and position is the experiment's place in
+        the frequency (i.e. acquisition) order. Done on the un-normalised value, so normalised
+        classes are converted back and forth through their own boundaries.
+        """
+        decay_param, position=self._decay_map[classkey]
+        decay=valuedict[decay_param]
+        if decay is None:
+            raise ValueError(f"No value provided for {decay_param}")
+        cls=self.classes[classkey]["class"]
+        idx=cls.optim_list.index("gamma")
+        factor=1-decay*position
+        if cls._internal_options.normalise_parameters==True:
+            bounds=cls.boundaries["gamma"]
+            gamma=sci._utils.un_normalise(class_values[idx], bounds)*factor
+            class_values[idx]=sci._utils.normalise(gamma, bounds)
+        else:
+            class_values[idx]=class_values[idx]*factor
+        return class_values
     def parse_input(self, parameters):
         in_optimisation=False
         try:
@@ -136,6 +196,8 @@ class ParameterManager:
                             else:
                                 raise ValueError(f"If SWV_e0_shift is set to True, then all SWV experiments must be identified as anodic or cathodic, not {classkey}")
                 optimisation_parameters[classkey]=[sim_values[x] for x in cls.optim_list]
+                if self.SWV_gamma_decay==True and classkey in self._decay_map:
+                    optimisation_parameters[classkey]=self._apply_gamma_decay(classkey, optimisation_parameters[classkey], valuedict)
         for key in self.classes.keys():
             if key not in optimisation_parameters:
                 raise KeyError(f"{key} not added to optimisation list, check that at least one group includes it")

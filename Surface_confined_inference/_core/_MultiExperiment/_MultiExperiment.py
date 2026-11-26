@@ -24,7 +24,7 @@ class MultiExperiment(sci.BaseMultiExperiment, sci.OptionsAwareMixin):
     #re-validated and re-derived whenever the option is set, in whatever order that happens.
     #group_list is not a member because its own setter has to re-derive them before it can
     #build the plot manager
-    _reinitialisation_options=["SWV_e0_shift", "seperated_parameters"]
+    _reinitialisation_options=["SWV_e0_shift", "SWV_gamma_decay", "seperated_parameters"]
     def __init__(self, input_params, **kwargs):
         self._internal_options = sci.MultiExperimentOptions(**kwargs)
         self._manager=None
@@ -71,6 +71,7 @@ class MultiExperiment(sci.BaseMultiExperiment, sci.OptionsAwareMixin):
         if self._manager is None:
             return
         self._manager.SWV_e0_shift=self._internal_options.SWV_e0_shift
+        self._manager.SWV_gamma_decay=self._internal_options.SWV_gamma_decay
         self.group_to_parameters, self._all_parameters=self._manager.initialise_simulation_parameters(self._internal_options.seperated_parameters)
         if getattr(self, "_plot_manager", None) is not None:
             self._plot_manager.group_to_parameters=self.group_to_parameters
@@ -110,7 +111,7 @@ class MultiExperiment(sci.BaseMultiExperiment, sci.OptionsAwareMixin):
         self._internal_options._group_list=group_list
         self.group_to_conditions, self.group_to_class=initialise_grouping(group_list, self.classes)
         self._grouping_keys=list(self.group_to_conditions.keys())
-        self._manager=ParameterManager(self._base_parameters, self.grouping_keys, self.classes, self._internal_options.SWV_e0_shift, self.group_to_class)
+        self._manager=ParameterManager(self._base_parameters, self.grouping_keys, self.classes, self._internal_options.SWV_e0_shift, self.group_to_class, SWV_gamma_decay=self._internal_options.SWV_gamma_decay)
         self._refresh_parameters()
         if self._internal_options.synthetic==True:
             self.classes=create_times(self.classes, self.class_keys)

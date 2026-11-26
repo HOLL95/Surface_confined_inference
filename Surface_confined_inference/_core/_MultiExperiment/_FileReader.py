@@ -1,10 +1,21 @@
 
+import os
+import re
+
 import numpy as np
 from scipy.interpolate import CubicSpline
 import matplotlib.pyplot as plt
 import Surface_confined_inference as sci
 
 
+def _match_files(key_parts, addresses):
+    """
+    Files whose name contains every part of an experiment key as a whole token, i.e. not preceded
+    by a letter, digit or "." and not followed by a letter or digit. Plain substring matching would
+    let e.g. "5.0_Hz" match "25.0_Hz", and "set1" match "set10".
+    """
+    patterns=[re.compile(r"(?<![0-9A-Za-z.])"+re.escape(part)+r"(?![0-9A-Za-z])") for part in key_parts]
+    return [x for x in addresses if all(p.search(os.path.basename(x)) for p in patterns)]
 def _process_data(addresses, class_list, class_keys):
     if len(addresses)==0:
         return class_list
@@ -12,14 +23,13 @@ def _process_data(addresses, class_list, class_keys):
         loc=class_list[experiment_key]
         cls=loc["class"]
         key_parts = experiment_key.split("-")
-        matching_files = [
-            x for x in addresses if all(part in x for part in key_parts)
-        ]
-        
+        matching_files = _match_files(key_parts, addresses)
+
         if not matching_files:
             raise FileNotFoundError(f"No matching file containing {key_parts} found in provided file_list")
-            
-        
+        if len(matching_files)>1:
+            raise ValueError(f"More than one file matches {key_parts}: {[os.path.basename(x) for x in matching_files]}")
+
         file = matching_files[0]
         
         print(f"Reading file for: {experiment_key}")
@@ -125,6 +135,13 @@ def _calculate_zero_point(experiment_key, cls, zero_params, loc):
         loc["zero_sim"]=worst_case
         #No Fourier transform for DCV, and a top hat is meaningless for square wave data
         if cls.experiment_type not in ["DCV", "SquareWave", "SWV"]:
+            #The log floor comes from the data, so that the data, zero point and every later
+            #simulation are compared using the same floor. Set once, and saved with the class
+            if cls.Fourier_function=="log" and cls.Fourier_log_floor is None:
+                cls.Fourier_log_floor=sci.estimate_Fourier_noise_floor(norm_time, norm_current,
+                                                                        Fourier_window=cls.Fourier_window,
+                                                                        top_hat_width=cls.top_hat_width,
+                                                                        Fourier_harmonics=cls.Fourier_harmonics)
             loc["FT"] = cls.experiment_top_hat(norm_time, norm_current)#
             ft_worst_case = cls.experiment_top_hat(norm_time, worst_case)
             loc["zero_point_ft"] = sci._utils.RMSE(ft_worst_case, loc["FT"])
