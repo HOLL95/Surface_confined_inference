@@ -1,12 +1,4 @@
-from decimal import Decimal, getcontext
 import numpy as np
-getcontext().prec = 28
-
-def count_dp(num):
-
-    dec = Decimal(str(num))
-    normalized = dec.normalize()
-    return max(0, -normalized.as_tuple().exponent)
 
 def initialise_grouping(group_list, classes):
     """
@@ -48,6 +40,7 @@ def initialise_grouping(group_list, classes):
           ValueError: If a numeric parameter is not found in any experiment keys
           ValueError: If a numeric qualifier has more than one condition specified
           ValueError: If a qualifier is not in the allowed set (lesser, geq,between, equals)
+          ValueError: If a qualifier value is not an integer (non-integers break Ax's metric name parsing)
           ValueError: If a scaling function is not in allowed functions (divide, multiply)
           ValueError: If a scaling parameter is not present in an experiment's input_params
           ValueError: If no experiments match the specified grouping conditions
@@ -64,7 +57,8 @@ def initialise_grouping(group_list, classes):
       Key Format:
           Generated group keys have the format:
           "experiment:{exp_type}-type:{type}-{qualifier}:{value}{param}-match:{pattern}"
-          Example: "experiment:FTACV-type:dcv-geq:100.0E_start-match:anodic"
+          Example: "experiment:FTACV-type:dcv-geq:100E_start-match:anodic"
+          "between" values are joined with "to", e.g. "between:10to32Hz"
       
       """
 
@@ -98,25 +92,25 @@ def initialise_grouping(group_list, classes):
                     
                 if qualifier not in numeric_qualifiers:
                     raise ValueError(f"{qualifiers[0]} not in allowed qualifiers - lesser, geq, between, equals")
-                if qualifier!="between":
-                    qualifier_value=float(group_list[i]["numeric"][key][qualifier])
-                    if int(qualifier_value)==qualifier_value:
-                        empty_key+=["%s:%d%s" % (qualifier, qualifier_value, key)] 
-                    else:
-                        precision=count_dp(qualifier_value)
-                        empty_key+=["%s:%.*f%s" % (qualifier, precision, qualifier_value, key)]
+                raw_value=group_list[i]["numeric"][key][qualifier]
+                if qualifier=="between":
+                    qualifier_value=[float(x) for x in raw_value]
+                    check_values=qualifier_value
                 else:
-                    qualifier_value=[float(x) for x in group_list[i]["numeric"][key][qualifier]]
-                    groupstr=[f"{qualifier}:"]
-                    qval_strs=[]
-                    for qval in qualifier_value:
-                        if int(qval)!=qval:
-                            precision=count_dp(qval)
-                            qval_strs.append("%.*f" % (precision, qval))
-                        else:
-                            qval_strs.append("%d" % qval)
-                    groupstr+=["~".join(qval_strs), "%s"%key]
-                    empty_key+=["".join(groupstr)]
+                    qualifier_value=float(raw_value)
+                    check_values=[qualifier_value]
+                #Group keys become Ax metric names, which Ax parses with sympy. A decimal point after a
+                #number (e.g. "between:10to32.5Hz") is not sanitised, so the parse fails at experiment creation
+                non_integer=[x for x in check_values if int(x)!=x]
+                if len(non_integer)>0:
+                    raise ValueError(f"Non-integer value(s) {non_integer} for '{qualifier}' on {key} in {empty_key[0]}, {empty_key[1]} - grouping values must be integers, as non-integers can't be parsed by Ax")
+                if qualifier!="between":
+                    empty_key+=["%s:%d%s" % (qualifier, qualifier_value, key)]
+                else:
+                    #"to" rather than "~": Ax parses objective thresholds with sympy, and only
+                    #sanitises "~" when a letter follows it, so "10~32Hz" fails to parse
+                    qval_strs=["%d" % qval for qval in qualifier_value]
+                    empty_key+=[f"{qualifier}:" + "to".join(qval_strs) + key]
                 for j in range(0, len(experiment_list)):
                     current_exp=experiment_list[j]
                     get_numeric=float([x for x in current_exp if key in x][0].split("_")[0])
