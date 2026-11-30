@@ -1,4 +1,49 @@
+import re
 import numpy as np
+
+#A decimal point directly after a digit (e.g. "lesser:3.5Hz") is not sanitised by Ax before
+#it parses metric names with sympy, so such group keys can't be used as Ax objectives.
+#Only used as a (stricter) fallback if Ax's own sanitiser can't be imported
+_AX_UNPARSEABLE=re.compile(r"\d\.")
+
+def _format_value(value):
+    """Integers are written without a decimal point (100.0 -> "100"), anything else in full (3.5 -> "3.5")"""
+    if int(value)==value:
+        return "%d" % value
+    return np.format_float_positional(value, trim="-")
+
+def _ax_can_parse(key):
+    """Whether Ax can parse `key` as a metric name, using Ax's own sanitising where it is available"""
+    try:
+        import sympy
+        from ax.utils.common.string_utils import sanitize_name
+    except ImportError:
+        return _AX_UNPARSEABLE.search(key) is None
+    try:
+        sympy.sympify(sanitize_name(key))
+    except Exception:
+        return False
+    return True
+
+def check_ax_grouping_keys(grouping_keys):
+    """
+    Raise an informative error if any group key can't be used as an Ax metric name.
+
+    Non-integer grouping values (e.g. {"Hz":{"lesser":3.5}}) are fine for grouping and
+    evaluation, but Ax can't parse the resulting group keys, so this is only checked
+    when the keys are about to be passed to Ax.
+
+    Raises:
+        ValueError: If any group key contains a non-integer numeric value
+    """
+    bad_keys=[key for key in grouping_keys if not _ax_can_parse(key)]
+    if len(bad_keys)>0:
+        raise ValueError(
+            "The following group keys contain non-integer values, which Ax can't parse as metric names: "
+            + ", ".join(bad_keys)
+            + ". Non-integer grouping values can be used outside of Ax, but to run Ax optimisation "
+            + "change the `numeric` conditions in `group_list` to integers (e.g. by choosing a smaller unit)"
+        )
 
 def initialise_grouping(group_list, classes):
     """
@@ -40,7 +85,6 @@ def initialise_grouping(group_list, classes):
           ValueError: If a numeric parameter is not found in any experiment keys
           ValueError: If a numeric qualifier has more than one condition specified
           ValueError: If a qualifier is not in the allowed set (lesser, geq,between, equals)
-          ValueError: If a qualifier value is not an integer (non-integers break Ax's metric name parsing)
           ValueError: If a scaling function is not in allowed functions (divide, multiply)
           ValueError: If a scaling parameter is not present in an experiment's input_params
           ValueError: If no experiments match the specified grouping conditions
@@ -58,6 +102,8 @@ def initialise_grouping(group_list, classes):
           Generated group keys have the format:
           "experiment:{exp_type}-type:{type}-{qualifier}:{value}{param}-match:{pattern}"
           Example: "experiment:FTACV-type:dcv-geq:100E_start-match:anodic"
+          Non-integer values are written in full, e.g. "lesser:3.5Hz". These can't be used with Ax
+          (see `check_ax_grouping_keys`), which is only checked when the keys are passed to Ax
           "between" values are joined with "to", e.g. "between:10to32Hz"
       
       """
@@ -93,24 +139,14 @@ def initialise_grouping(group_list, classes):
                 if qualifier not in numeric_qualifiers:
                     raise ValueError(f"{qualifiers[0]} not in allowed qualifiers - lesser, geq, between, equals")
                 raw_value=group_list[i]["numeric"][key][qualifier]
-                if qualifier=="between":
-                    qualifier_value=[float(x) for x in raw_value]
-                    check_values=qualifier_value
-                else:
-                    qualifier_value=float(raw_value)
-                    check_values=[qualifier_value]
-                #Group keys become Ax metric names, which Ax parses with sympy. A decimal point after a
-                #number (e.g. "between:10to32.5Hz") is not sanitised, so the parse fails at experiment creation
-                non_integer=[x for x in check_values if int(x)!=x]
-                if len(non_integer)>0:
-                    raise ValueError(f"Non-integer value(s) {non_integer} for '{qualifier}' on {key} in {empty_key[0]}, {empty_key[1]} - grouping values must be integers, as non-integers can't be parsed by Ax")
                 if qualifier!="between":
-                    empty_key+=["%s:%d%s" % (qualifier, qualifier_value, key)]
+                    qualifier_value=float(raw_value)
+                    empty_key+=[f"{qualifier}:{_format_value(qualifier_value)}{key}"]
                 else:
+                    qualifier_value=[float(x) for x in raw_value]
                     #"to" rather than "~": Ax parses objective thresholds with sympy, and only
                     #sanitises "~" when a letter follows it, so "10~32Hz" fails to parse
-                    qval_strs=["%d" % qval for qval in qualifier_value]
-                    empty_key+=[f"{qualifier}:" + "to".join(qval_strs) + key]
+                    empty_key+=[f"{qualifier}:" + "to".join(_format_value(x) for x in qualifier_value) + key]
                 for j in range(0, len(experiment_list)):
                     current_exp=experiment_list[j]
                     get_numeric=float([x for x in current_exp if key in x][0].split("_")[0])

@@ -25,6 +25,7 @@ import Surface_confined_inference as sci
 
 from .AxParetoFuncs import pool_pareto
 from ._FileReader import _calculate_zero_point
+from ._Grouping import check_ax_grouping_keys
 
 
 class AxInterface(sci.OptionsAwareMixin):
@@ -236,6 +237,8 @@ class AxInterface(sci.OptionsAwareMixin):
             raise ValueError(f"Instance needs to be Surface_confined_inference.MultiExperiment, not {MultiExperimentInstance.__class__.__name__}")
         else:
             self._cls=MultiExperimentInstance
+        #Checked here so that unusable group keys fail before any jobs are submitted
+        check_ax_grouping_keys(self._cls.grouping_keys)
         max_cpu=self._internal_options.num_cpu
         for classkey in self._cls.class_keys:
             cls=self._cls.classes[classkey]["class"]
@@ -251,6 +254,7 @@ class AxInterface(sci.OptionsAwareMixin):
             for classkey in self._cls.class_keys:
                 Path(os.path.join(self._internal_options.results_directory, "simulations", classkey)).mkdir(exist_ok=True,parents=True)
     def build_ax_client(self, cls, thresholds):
+        check_ax_grouping_keys(cls.grouping_keys)
         if self._internal_options.GPU !="none":
             ax_client=AxClient(torch_device=torch.device("cuda"))
         else:
